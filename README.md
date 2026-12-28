@@ -68,6 +68,7 @@ convert_pdf_to_db/
 │   ├── hour_data.v
 │   └── month_data.v
 ├── models/             # Modelos de dados para processamento
+├── tests/              # Validação dos registros do SQLite gerado
 ├── types/              # Tipos customizados
 ├── pdf/                # Pasta local de entrada, criada ao preparar os PDFs
 ├── main.v              # Arquivo principal
@@ -129,6 +130,19 @@ v run .
 v . -o convert_pdf_to_db
 ./convert_pdf_to_db
 ```
+
+## 🧪 Testes do banco gerado
+
+Na raiz do projeto, execute `v test tests`. A suíte abre o arquivo existente `taubinha.sqlite` somente para leitura e consulta os dados já gravados de todos os anos. Se o arquivo estiver ausente, o teste falha sem criar outro banco.
+
+- O banco deve conter portos, cada um com latitude e longitude preenchidas.
+- Cada porto deve ter os meses de 1 a 12, sem repetições.
+- Cada mês deve ter todos os dias válidos, uma única vez. Fevereiro tem 28 ou 29 dias conforme o ano registrado em `data_mare`.
+- Cada dia deve ter pelo menos dois registros com horário preenchido. Algumas tábuas trazem mais de quatro horários. A suíte conta os registros de cada porto e de cada cópia do dia separadamente.
+
+Essas verificações avaliam a cobertura do calendário e a quantidade de registros. A conferência dos horários e das alturas de maré com os PDFs de origem fica fora da suíte.
+
+O resultado mostra até cinco exemplos por regra com o código do porto e o período. Defina a variável de ambiente `TIDE_VERBOSE=1` para listar todas as falhas.
 
 ## 📈 Processo de Execução
 
