@@ -5,6 +5,7 @@ import entities
 pub struct DataMare {
 pub mut:
 	year                        int
+	id_harbor_state             string
 	harbor_name                 string
 	state                       string
 	timezone                    string
@@ -18,6 +19,7 @@ pub mut:
 pub fn (dm DataMare) to_entity() entities.DataMare {
 	return entities.DataMare{
 		year:                        dm.year
+		id_harbor_state:             dm.id_harbor_state
 		harbor_name:                 dm.harbor_name
 		state:                       dm.state
 		timezone:                    dm.timezone

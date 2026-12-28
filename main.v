@@ -1,19 +1,22 @@
 module main
 
 import os
-import time
+import crypto.sha256
+
+// import time
 $if using_sqlite ? {
 	import db.sqlite as db_provider
 } $else {
 	import db.pg as db_provider
 }
+
 import entities
 import benchmark
 
 const pg_conn_str = r'postgresql://'
 const sqlite_conn_str = r'taubinha.sqlite'
 
-const year = time.now().year
+const year = 2027 // time.now().year
 
 fn main() {
 	// Inicializar benchmark
@@ -49,18 +52,30 @@ fn main() {
 	pdf_files := list_all_pdf('.${os.path_separator}pdf/${year}')
 	println('📊 Total de arquivos PDF encontrados: ${pdf_files.len}')
 	b.measure('Listagem de arquivos PDF')
+	mut id_harbor_state := '--'
+	mut imported_pdfs := map[string]bool{}
 
 	for i, current_path in pdf_files {
 		println('\n📄 Processando arquivo ${i + 1}/${pdf_files.len}: ${os.file_name(current_path)}')
 
 		log.write_string('\n📄 Processando arquivo ${i + 1}/${pdf_files.len}: ${os.file_name(current_path)}')!
 
+		state := os.file_name(os.dir(current_path))
+		pdf_hash := sha256.sum(os.read_bytes(current_path)!).hex()
+		pdf_key := '${state}:${pdf_hash}'
+		if pdf_key in imported_pdfs {
+			println('   PDF idêntico já importado para ${state}')
+			log.write_string('\n   PDF idêntico já importado para ${state}')!
+			continue
+		}
+
 		// ETAPA 1: Conversão PDF para texto
 		output := convert_pdf_to_text(current_path)!
 		b.measure('   ✅ Conversão PDF→Texto')
 
 		// ETAPA 2: Normalização e parsing dos dados
-		text_normalized := normalize_pdf_to_text(output)!
+		text_normalized, _id_harbor_state := normalize_pdf_to_text(output, id_harbor_state)!
+		id_harbor_state = _id_harbor_state
 		b.measure('   ✅ Normalização e parsing')
 
 		// ETAPA 3: Conversão para entidade
@@ -71,6 +86,7 @@ fn main() {
 		sql dbase {
 			insert data into entities.DataMare
 		}!
+		imported_pdfs[pdf_key] = true
 		b.measure('   ✅ Inserção no banco de dados')
 
 		println('   ✅ Arquivo processado com sucesso')
@@ -94,7 +110,11 @@ fn convert_pdf_to_text(path_pdf string) !string {
 	if os.exists(output_file) {
 		os.rm(output_file)!
 	}
-	os.system('pdftotext -raw -enc UTF-8 "${real_path}" "${output_file}"')
+	result := os.system_args([os.abs_path('pdftotext'), '-raw', '-enc', 'UTF-8', real_path,
+		output_file])
+	if result != 0 {
+		return error('Falha ao converter PDF para texto. Código de saída: ${result}')
+	}
 	return output_file
 }
 

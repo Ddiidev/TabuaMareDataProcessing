@@ -4,10 +4,11 @@ import os
 import time
 import types
 import models
+import strings
 
 fn is_month_name(name string) bool {
-	months := ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto',
-		'Setembro', 'Outubro', 'Novembro', 'Dezembro']
+	months := ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro',
+		'Outubro', 'Novembro', 'Dezembro']
 	return name in months
 }
 
@@ -30,23 +31,23 @@ fn weekday_short_to_long(short_weekday string) string {
 	return long_weekdays[weekdays.index(short_weekday)]
 }
 
-fn is_time_format(s string) bool {
-	return s.len == 4 && is_numeric(s)
-}
+// fn is_time_format(s string) bool {
+// 	return s.len == 4 && is_numeric(s)
+// }
 
-fn is_height_format(s string) bool {
-	if s.len == 0 {
-		return false
-	}
-	for i, c in s {
-		if !c.is_digit() && c != `.` && !(i == 0 && c == `-`) {
-			return false
-		}
-	}
-	return true
-}
+// fn is_height_format(s string) bool {
+// 	if s.len == 0 {
+// 		return false
+// 	}
+// 	for i, c in s {
+// 		if !c.is_digit() && c != `.` && !(i == 0 && c == `-`) {
+// 			return false
+// 		}
+// 	}
+// 	return true
+// }
 
-fn get_month_number(month_name string) int {
+fn get_month_number(month_name string) !int {
 	return match month_name {
 		'Janeiro' { 1 }
 		'Fevereiro' { 2 }
@@ -60,11 +61,13 @@ fn get_month_number(month_name string) int {
 		'Outubro' { 10 }
 		'Novembro' { 11 }
 		'Dezembro' { 12 }
-		else { 1 }
+		else {
+			return error('Mês inválido: ${month_name}')
+		}
 	}
 }
 
-pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string) !models.DataMare {
+pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string, last_id_harbor_state string) !(models.DataMare, string) {
 	pdf := os.read_lines(file_pdf_converted_for_txt)!
 	mut geo_location := models.GeoLocation{}
 	mut data_mare := models.DataMare{}
@@ -73,6 +76,15 @@ pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string) !models.DataMare
 	mut months := []models.MonthData{}
 	mut in_month_data := false
 	state := file_pdf_converted_for_txt.split(os.path_separator)#[-2..-1][0]
+	id_harbor_state := match state {
+		last_id_harbor_state#[0..2] {
+			sequential := (last_id_harbor_state[2..].int() + 1).str().trim_space()
+			last_id_harbor_state[0..2] + strings.pad_left(sequential, 2, '0')
+		}
+		else {
+			'${state}01'
+		}
+	}
 	mut recently_captured_page_number := false
 
 	line_is_hour_and_level := fn (line &string) bool {
@@ -110,9 +122,10 @@ pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string) !models.DataMare
 			if parts.len >= 2 {
 				data_mare = models.DataMare{
 					...data_mare
-					harbor_name: parts#[0..-1].map(it.trim_space()).join(' ')
-					state:       state
-					year:        year
+					id_harbor_state: id_harbor_state
+					harbor_name:     parts#[0..-1].map(it.trim_space()).join(' ')
+					state:           state
+					year:            year
 				}
 			}
 		}
@@ -194,30 +207,32 @@ pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string) !models.DataMare
 			// Inicialização de nova estrutura para o mês atual
 			current_month = models.MonthData{
 				month_name: line_apply_trim
-				month:      get_month_number(line_apply_trim)
+				month:      get_month_number(line_apply_trim) or {
+					panic('Erro ao obter número do mês para ${line_apply_trim}: ${err} | PDF: ${file_pdf_converted_for_txt} | objeto data_mare: ${data_mare}')
+				}
 				days:       []
 			}
+
 			current_day = models.DayData{}
 			in_month_data = true
 		}
 		// Processamento de números de dias e identificação de dias da semana
 		else if in_month_data && is_numeric(line_apply_trim) {
-			// Finalização e armazenamento do dia anterior processado
+			// Números de página também aparecem em linhas numéricas.
+			if i + 1 >= pdf.len {
+				continue
+			}
+			weekday := pdf[i + 1].trim_space()
+			if !is_weekday(weekday) {
+				continue
+			}
 			if current_day.weekday_name != '' {
 				current_month.days << current_day
 			}
-
-			// Busca antecipada pelo nome do dia da semana na próxima linha
-			if i + 1 < pdf.len {
-				weekday := pdf[i + 1].trim_space()
-				if is_weekday(weekday) {
-					day_num := line_apply_trim.int()
-					current_day = models.DayData{
-						weekday_name: weekday_short_to_long(weekday)
-						day:          day_num
-						hours:        []
-					}
-				}
+			current_day = models.DayData{
+				weekday_name: weekday_short_to_long(weekday)
+				day:          line_apply_trim.int()
+				hours:        []
 			}
 		} else if current_day.weekday_name != '' && line_is_hour_and_level(line_apply_trim) {
 			// Processamento de dados horários e níveis de maré
@@ -232,21 +247,18 @@ pub fn normalize_pdf_to_text(file_pdf_converted_for_txt string) !models.DataMare
 				}.hhmmss()
 				level: level
 			}
-			// Código de depuração comentado para análise específica
-			// l := current_day.hours.last()
-			// if data_mare.harbor_name == 'PORTO DO AÇU (ESTADO DO RIO DE JANEIRO)' && l.hour == '23:46:00' {
-			// 	$dbg;
-			// }
 		}
 	}
 
-	// Garantir que o último mês processado seja incluído na lista final
-	if !months.any(it.month_name == current_month.month_name) {
+	// Finalizar o último mês ao chegar ao fim do arquivo.
+	if current_month.month_name != '' {
+		if current_day.weekday_name != '' {
+			current_month.days << current_day
+		}
 		months << current_month
 	}
 
 	// Consolidar todos os dados mensais processados na estrutura principal
 	data_mare.months << months
-
-	return data_mare
+	return data_mare, id_harbor_state
 }
