@@ -28,3 +28,4 @@ bin/
 # PDFs de entrada e textos extraídos
 *.[pP][dD][fF]
 *.[tT][xX][tT]
+/.winc/
